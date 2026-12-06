@@ -6,7 +6,6 @@ import difflib
 from datetime import datetime
 import pandas as pd
 
-# Konfigurasi Path (dijalankan dari root proyek)
 RAW_SSCASN_PATH = "raw-data/sscasn_portal-sscasn_kv.json"
 SNAPSHOT_DIR = "raw-data/pelamar_snapshots/*.csv"
 ALIAS_CSV_PATH = "raw-data/instansi_alias.csv"
@@ -21,7 +20,6 @@ def load_formasi_nasional():
     with open(RAW_SSCASN_PATH, "r", encoding="utf-8") as f:
         raw_items = json.load(f)
 
-    # Cari item dengan nama_event "Seleksi CASN Nasional 2026" (atau item terbesar)
     target_data = []
     fetched_at = None
     for item_str in raw_items:
@@ -49,32 +47,29 @@ def load_and_match_pelamar(daftar_instansi_resmi):
     print("[2/4] Memproses snapshot pelamar dari sosmed BKN...")
     files = sorted(glob.glob(SNAPSHOT_DIR))
     if not files:
-        print("      Belum ada file CSV di raw-data/pelamar_snapshots/. Melewati bagian ini.")
+        print("      Belum ada file CSV di raw-data/pelamar_snapshots/.")
         return pd.DataFrame()
 
-    # Muat kamus alias manual jika ada
     alias_map = {}
     if os.path.exists(ALIAS_CSV_PATH):
-        df_alias = pd.read_csv(ALIAS_CSV_PATH)
-        alias_map = dict(zip(df_alias["alias_sosmed"].str.strip(), df_alias["nama_resmi"].str.strip()))
+        try:
+            df_alias = pd.read_csv(ALIAS_CSV_PATH)
+            if not df_alias.empty and {"alias_sosmed", "nama_resmi"}.issubset(df_alias.columns):
+                alias_map = dict(zip(df_alias["alias_sosmed"].str.strip(), df_alias["nama_resmi"].str.strip()))
+        except pd.errors.EmptyDataError:
+            pass
 
-    all_snaps = []
-    for fpath in files:
-        df_snap = pd.read_csv(fpath)
-        all_snaps.append(df_snap)
-
+    all_snaps = [pd.read_csv(fpath) for fpath in files]
     df_pelamar = pd.concat(all_snaps, ignore_index=True)
     df_pelamar["instansi_sosmed"] = df_pelamar["instansi"].astype(str).str.strip()
     df_pelamar["pelamar"] = pd.to_numeric(df_pelamar["pelamar"], errors="coerce").fillna(0).astype(int)
     df_pelamar["submit"] = pd.to_numeric(df_pelamar["submit"], errors="coerce").fillna(0).astype(int)
 
-    # Normalisasi nama instansi ke nama resmi SSCASN
     def resolve_instansi(nama_sosmed):
         if nama_sosmed in alias_map:
             return alias_map[nama_sosmed]
         if nama_sosmed in daftar_instansi_resmi:
             return nama_sosmed
-        # Fuzzy matching otomatis untuk singkatan seperti BKKBN / dll
         kandidat = difflib.get_close_matches(nama_sosmed, daftar_instansi_resmi, n=1, cutoff=0.65)
         if kandidat:
             alias_map[nama_sosmed] = kandidat[0]
@@ -84,7 +79,6 @@ def load_and_match_pelamar(daftar_instansi_resmi):
 
     df_pelamar["instansi_resmi"] = df_pelamar["instansi_sosmed"].apply(resolve_instansi)
 
-    # Simpan kembali pembaruan kamus alias agar mudah dikoreksi manual bila perlu
     pd.DataFrame(
         [{"alias_sosmed": k, "nama_resmi": v} for k, v in sorted(alias_map.items())]
     ).to_csv(ALIAS_CSV_PATH, index=False)
@@ -95,7 +89,6 @@ def load_and_match_pelamar(daftar_instansi_resmi):
 def build_outputs(df_formasi, fetched_at, df_pelamar):
     print("[3/4] Menghitung agregasi statistik (stats_2026.json)...")
 
-    # Agregasi kuota & gaji per instansi
     agg_instansi = (
         df_formasi.groupby("instansi", as_index=False)
         .agg(
@@ -109,7 +102,6 @@ def build_outputs(df_formasi, fetched_at, df_pelamar):
     agg_instansi["gaji_min_avg"] = agg_instansi["gaji_min_avg"].round(0).astype(int)
     agg_instansi["gaji_max_avg"] = agg_instansi["gaji_max_avg"].round(0).astype(int)
 
-    # Gabungkan dengan snapshot pelamar terbaru jika tersedia
     latest_pelamar_date = None
     time_series_pelamar = []
 
@@ -123,13 +115,19 @@ def build_outputs(df_formasi, fetched_at, df_pelamar):
         ).drop(columns=["instansi_resmi"], errors="ignore")
 
         agg_instansi["rasio_ketat"] = (
-            agg_instansi["submit"] / agg_instansi["total_kuota"]
+            agg_instansi["submit"] / agg_instansi["total_kuota"].replace(0, pd.NA)
         ).round(2)
+
         agg_instansi["persen_submit"] = (
-            (agg_instansi["submit"] / agg_instansi["pelamar"]) * 100
+            (agg_instansi["submit"] / agg_instansi["pelamar"].replace(0, pd.NA)) * 100
         ).round(1)
 
-        # Susun data grafik time-series per tanggal snapshot
+        agg_instansi["peluang_persen"] = (
+            ((agg_instansi["total_kuota"] / agg_instansi["submit"].replace(0, pd.NA)) * 100)
+            .clip(upper=100)
+            .round(1)
+        )
+
         for tgl, group in df_pelamar.groupby("tanggal"):
             time_series_pelamar.append({
                 "tanggal": str(tgl),
@@ -140,7 +138,15 @@ def build_outputs(df_formasi, fetched_at, df_pelamar):
                 .to_dict(orient="records"),
             })
 
-    # Ganti NaN menjadi None agar valid JSON
+    # Prioritaskan instansi yang memiliki data pelamar BKN di urutan atas
+    if "peluang_persen" in agg_instansi.columns:
+        agg_instansi["has_pelamar"] = agg_instansi["peluang_persen"].notna()
+        agg_instansi = agg_instansi.sort_values(
+            by=["has_pelamar", "total_kuota"], ascending=[False, False]
+        ).drop(columns=["has_pelamar"])
+    else:
+        agg_instansi = agg_instansi.sort_values(by="total_kuota", ascending=False)
+
     agg_instansi = agg_instansi.where(pd.notnull(agg_instansi), None)
 
     stats_payload = {
@@ -157,7 +163,7 @@ def build_outputs(df_formasi, fetched_at, df_pelamar):
             "rata_gaji_max": int(df_formasi["penghasilan_max"].mean().round(0)),
             "gaji_max_tertinggi": int(df_formasi["penghasilan_max"].max()),
         },
-        "instansi_summary": agg_instansi.sort_values(by="total_kuota", ascending=False).to_dict(orient="records"),
+        "instansi_summary": agg_instansi.to_dict(orient="records"),
         "top_jabatan": (
             df_formasi.groupby("nama_jabatan", as_index=False)["jumlah"]
             .sum()
@@ -177,9 +183,7 @@ def build_outputs(df_formasi, fetched_at, df_pelamar):
     with gzip.open(gz_path, "wt", encoding="utf-8") as gz:
         gz.write(df_formasi.to_json(orient="records", force_ascii=False))
 
-    print(f"\nSelesai! File siap untuk frontend:")
-    print(f" - {stats_path} ({os.path.getsize(stats_path) / 1024:.1f} KB)")
-    print(f" - {gz_path} ({os.path.getsize(gz_path) / 1024:.1f} KB)")
+    print(f"\nSelesai! File siap di {OUTPUT_DIR}/")
 
 
 if __name__ == "__main__":
