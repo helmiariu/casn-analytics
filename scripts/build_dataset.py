@@ -178,10 +178,9 @@ def build_outputs(df_formasi, fetched_at, df_pelamar):
     with open(stats_path, "w", encoding="utf-8") as f:
         json.dump(stats_payload, f, ensure_ascii=False)
 
-    print("[4/4] Mengompres dataset lengkap (casn_nasional_2026.json.gz)...")
-    gz_path = os.path.join(OUTPUT_DIR, "casn_nasional_2026.json.gz")
-    with gzip.open(gz_path, "wt", encoding="utf-8") as gz:
-        gz.write(df_formasi.to_json(orient="records", force_ascii=False))
+    print("[4/4] Menyimpan dataset lengkap (casn_nasional_2026.json)...")
+    json_path = os.path.join(OUTPUT_DIR, "casn_nasional_2026.json")
+    df_formasi.to_json(json_path, orient="records", force_ascii=False)
 
     print(f"\nSelesai! File siap di {OUTPUT_DIR}/")
 

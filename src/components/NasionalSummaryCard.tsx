@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Briefcase, Users, CheckCircle2 } from "lucide-react";
 
 export interface PelamarHistoryPoint {
@@ -187,15 +187,15 @@ export default function NasionalSummaryCard({
                                         <div
                                             style={{ height: `${heightPct}%` }}
                                             className={`w-full max-w-[42px] rounded-t-md transition-all duration-300 ${isHovered || isLatest
-                                                    ? "bg-orange-500 shadow-[0_0_12px_rgba(249,115,22,0.35)]"
-                                                    : "bg-orange-500/25 group-hover:bg-orange-500/60"
+                                                ? "bg-orange-500 shadow-[0_0_12px_rgba(249,115,22,0.35)]"
+                                                : "bg-orange-500/25 group-hover:bg-orange-500/60"
                                                 }`}
                                         />
                                     </div>
                                     <span
                                         className={`font-mono text-[10px] ${isHovered || isLatest
-                                                ? "font-semibold text-zinc-200"
-                                                : "text-zinc-500"
+                                            ? "font-semibold text-zinc-200"
+                                            : "text-zinc-500"
                                             }`}
                                     >
                                         {formatShortDate(point.tanggal)}

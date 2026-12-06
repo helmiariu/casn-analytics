@@ -2,6 +2,7 @@
 import MainLayout from "@/layouts/MainLayout.astro";
 import NasionalSummaryCard from "@/components/NasionalSummaryCard.tsx";
 import TopPeluangCard from "@/components/TopPeluangCard.tsx";
+import FormasiExplorer from "@/components/FormasiExplorer.tsx";
 import statsRaw from "../../public/data/stats_2026.json";
 
 const meta = statsRaw?.meta ?? {};
@@ -23,7 +24,6 @@ const pelamarHistory = statsRaw?.pelamar_history ?? [];
     <div class="space-y-4">
       <!-- BENTO GRID ATAS: 2 Kolom Sejajar -->
       <section class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <!-- Bento Kiri: Ringkasan & Tren (6 kolom) -->
         <div class="lg:col-span-6">
           <NasionalSummaryCard
             client:load
@@ -34,7 +34,6 @@ const pelamarHistory = statsRaw?.pelamar_history ?? [];
           />
         </div>
 
-        <!-- Bento Kanan: Top 5 Peluang (6 kolom) -->
         <div class="lg:col-span-6">
           <TopPeluangCard
             client:load
@@ -45,14 +44,11 @@ const pelamarHistory = statsRaw?.pelamar_history ?? [];
       </section>
 
       <!-- BENTO GRID BAWAH: Lebar Penuh -->
-      <section class="rounded-2xl border border-zinc-800/80 bg-[#121212] p-5">
-        <div class="flex items-center justify-between">
-          <h2 class="text-base font-semibold text-zinc-100">Daftar Jabatan &amp; Formasi</h2>
-          <span class="text-xs text-zinc-500">{kpi.total_jabatan_formasi?.toLocaleString("id-ID")} formasi</span>
-        </div>
-        <div class="mt-4 flex h-64 items-center justify-center rounded-xl border border-dashed border-zinc-800 text-xs text-zinc-600">
-          [Slot Bento Bawah: Tabel Virtual + Slide-Over Detail Formasi]
-        </div>
+      <section>
+        <FormasiExplorer
+          client:load
+          instansiSummary={instansiSummary}
+        />
       </section>
     </div>
   )}
