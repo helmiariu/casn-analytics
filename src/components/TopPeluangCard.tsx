@@ -241,7 +241,7 @@ export default function TopPeluangCard({
                             side={isMobile ? "bottom" : "right"}
                             className={
                                 isMobile
-                                    ? "flex h-[85vh] max-h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-zinc-800 bg-[#111111] p-0 text-zinc-100"
+                                    ? "flex h-[85dvh] max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-zinc-800 bg-[#111111] p-0 text-zinc-100"
                                     : "flex h-full w-[95vw] max-w-none flex-col overflow-hidden border-l border-zinc-800 bg-[#111111] p-0 text-zinc-100 sm:!max-w-4xl lg:!max-w-3xl"
                             }
                         >

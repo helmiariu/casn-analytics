@@ -305,6 +305,14 @@ export default function FormasiExplorer({
     const [colMenuOpen, setColMenuOpen] = useState(false);
     const colMenuRef = useRef<HTMLDivElement>(null);
     const tableTopRef = useRef<HTMLDivElement>(null);
+    const [isMobile, setIsMobile] = useState(false);
+
+    useEffect(() => {
+        const checkViewport = () => setIsMobile(window.innerWidth < 740);
+        checkViewport();
+        window.addEventListener("resize", checkViewport);
+        return () => window.removeEventListener("resize", checkViewport);
+    }, []);
 
     useEffect(() => {
         try {
@@ -997,7 +1005,10 @@ export default function FormasiExplorer({
                                 return (
                                     <tr
                                         key={row.id}
-                                        onClick={() => setActiveRow(row)}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            requestAnimationFrame(() => setActiveRow(row));
+                                        }}
                                         className="cursor-pointer transition-colors hover:bg-zinc-900/90"
                                     >
                                         <td className="min-w-[200px] max-w-xs py-3 pl-4 pr-3 align-top font-medium text-zinc-100">
@@ -1175,16 +1186,31 @@ export default function FormasiExplorer({
                 </div>
             )}
 
-            {/* Right Slide-Over Sheet Detail Jabatan */}
-            <Sheet open={!!activeRow} onOpenChange={(open) => !open && setActiveRow(null)}>
+            {/* Responsive Sheet Detail Jabatan (Bottom di Mobile <740px, Right di Desktop) */}
+            <Sheet
+                open={activeRow !== null}
+                onOpenChange={(open) => {
+                    if (!open) setActiveRow(null);
+                }}
+            >
                 <SheetContent
-                    side="right"
-                    className="w-full overflow-y-auto border-zinc-800 bg-[#111111] p-6 text-zinc-100 sm:max-w-xl"
+                    side={isMobile ? "bottom" : "right"}
+                    className={
+                        isMobile
+                            ? "flex h-[85dvh] max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-zinc-800 bg-[#111111] p-0 text-zinc-100"
+                            : "flex h-full w-[95vw] !max-w-none flex-col overflow-hidden border-l border-zinc-800 bg-[#111111] p-0 text-zinc-100 sm:!max-w-2xl"
+                    }
                 >
                     {activeRow && (
                         <>
-                            <SheetHeader className="border-b border-zinc-800/80 pb-4 text-left">
-                                <div className="flex flex-wrap items-center gap-2">
+                            {isMobile && (
+                                <div className="flex shrink-0 justify-center pt-2.5 pb-1">
+                                    <div className="h-1 w-10 rounded-full bg-zinc-700" />
+                                </div>
+                            )}
+
+                            <SheetHeader className="shrink-0 border-b border-zinc-800/80 px-6 pt-5 pb-4 text-left">
+                                <div className="flex flex-wrap items-center gap-2 pr-6">
                                     <span className="rounded-md bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-amber-400">
                                         Kuota Jabatan: {Number(activeRow.jumlah || 0).toLocaleString("id-ID")} Formasi
                                     </span>
@@ -1208,8 +1234,8 @@ export default function FormasiExplorer({
                                 </SheetDescription>
                             </SheetHeader>
 
-                            <div className="mt-5 space-y-4 text-xs">
-                                {/* Indikator Keketatan Instansi (Jika tersedia dari rilis BKN) */}
+                            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-5 text-xs touch-pan-y">
+                                {/* Indikator Keketatan Instansi */}
                                 {activeInstansiStat &&
                                     typeof activeInstansiStat.peluang_persen === "number" && (
                                         <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3.5">
@@ -1257,7 +1283,6 @@ export default function FormasiExplorer({
                                     </div>
                                 </div>
 
-                                {/* Status Disabilitas & Syarat STR */}
                                 <div className="grid grid-cols-2 gap-3">
                                     <div className="flex items-center gap-2.5 rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-3">
                                         <Accessibility className="h-4 w-4 shrink-0 text-violet-400" />

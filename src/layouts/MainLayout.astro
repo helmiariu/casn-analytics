@@ -1,4 +1,6 @@
 ---
+import "../styles/global.css";
+
 interface Props {
     title?: string;
     tahun?: number;
@@ -7,13 +9,15 @@ interface Props {
 }
 
 const {
-    title = "CASN Analytics — Eksplorasi Formasi & Keketatan",
-    tahun = 2026,
+    title = "CASN Analytics",
+    tahun = new Date().getFullYear(),
     formasiUpdatedAt,
     pelamarUpdatedAt,
 } = Astro.props;
 
-import "../styles/global.css";
+const pageTitle = `${title} ${tahun}`;
+const pageDescription = `Dashboard analitik formasi, rentang gaji, kualifikasi pendidikan, dan rasio keketatan seleksi CASN ${tahun} nasional.`;
+const ogImageUrl = `${Astro.url.origin}/og-image.png`;
 ---
 
 <!doctype html>
@@ -21,11 +25,30 @@ import "../styles/global.css";
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>{title}</title>
-        <meta
-            name="description"
-            content="Dashboard analitik formasi, rentang gaji, dan rasio peluang seleksi CASN/CPNS nasional."
-        />
+        <title>{pageTitle}</title>
+        <meta name="description" content={pageDescription} />
+        <meta name="author" content="Helmi Arimbawa" />
+        <link rel="author" href="https://helmiari.my.id" />
+
+        <!-- Favicon -->
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <meta name="theme-color" content="#0d0d0d" />
+
+        <!-- Open Graph (WhatsApp, LinkedIn, Facebook, Telegram) -->
+        <meta property="og:type" content="website" />
+        <meta property="og:locale" content="id_ID" />
+        <meta property="og:title" content={pageTitle} />
+        <meta property="og:description" content={pageDescription} />
+        <meta property="og:url" content={Astro.url.href} />
+        <meta property="og:image" content={ogImageUrl} />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+
+        <!-- Twitter / X Card -->
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={pageTitle} />
+        <meta name="twitter:description" content={pageDescription} />
+        <meta name="twitter:image" content={ogImageUrl} />
     </head>
     <body
         class="min-h-screen bg-[#0a0a0a] text-zinc-100 antialiased selection:bg-amber-500/30 selection:text-amber-200"
@@ -57,7 +80,7 @@ import "../styles/global.css";
                         </svg>
                     </div>
                     <span class="font-semibold tracking-tight text-zinc-100">
-                        casn<span class="text-zinc-500">.helmi.my.id</span>
+                        casn<span class="text-zinc-500">.helmiari.my.id</span>
                     </span>
                 </div>
 
@@ -93,10 +116,43 @@ import "../styles/global.css";
 
         <!-- Footer Minimalis -->
         <footer
-            class="mt-12 border-t border-zinc-900 py-6 text-center text-xs text-zinc-500"
+            class="mt-10 border-t border-zinc-800/80 bg-[#0d0d0d] py-6 text-xs text-zinc-500"
         >
-            Sumber data: Portal SSCASN BKN &amp; Rilis Resmi Statistik Pelamar
-            BKN
+            <div
+                class="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 sm:flex-row sm:px-6"
+            >
+                <p class="text-center sm:text-left">
+                    Sumber data: Portal SSCASN &amp; Rilis Statistik Resmi BKN {
+                        tahun
+                    } (Non-Afiliasi).
+                </p>
+
+                <div class="flex items-center gap-1.5">
+                    <span>Dirancang &amp; dikembangkan oleh</span>
+                    <a
+                        href="https://helmiari.my.id"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1 font-medium text-zinc-200 underline decoration-amber-500/50 underline-offset-4 transition-colors hover:text-amber-400 hover:decoration-amber-400"
+                    >
+                        <span>Helmi Arimbawa</span>
+                        <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            class="h-3 w-3 text-amber-400"
+                            aria-hidden="true"
+                        >
+                            <path d="M7 17 17 7"></path>
+                            <path d="M7 7h10v10"></path>
+                        </svg>
+                    </a>
+                </div>
+            </div>
         </footer>
     </body>
 </html>
