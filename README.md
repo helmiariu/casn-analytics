@@ -53,7 +53,7 @@ casn-analytics/
 
 1. **Clone repositori ini:**
    ```bash
-   git clone https://github.com/username-anda/casn-analytics.git
+   git clone https://github.com/helmiariu/casn-analytics.git
    cd casn-analytics
    ```
 
