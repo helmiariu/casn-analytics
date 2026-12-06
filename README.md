@@ -90,7 +90,3 @@ Setiap kali ada pembaruan rilis statistik pelamar dari BKN:
 
 - Seluruh data formasi dan statistik pelamar bersumber dari portal resmi **SSCASN** dan publikasi statistik **Badan Kepegawaian Negara (BKN)**.
 - Aplikasi ini bersifat independen (non-afiliasi) dan dibuat untuk membantu calon pelamar menganalisis sebaran formasi serta tingkat persaingan secara lebih mudah.
-
-## 👤 Kredit
-
-Dirancang dan dikembangkan oleh **[Helmi Arimbawa](https://helmiari.my.id)**.
