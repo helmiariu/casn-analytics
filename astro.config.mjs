@@ -8,6 +8,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 // https://astro.build/config
 export default defineConfig({
+  site: 'https://casn.helmiari.my.id',
   adapter: cloudflare(),
   integrations: [react()],
 
