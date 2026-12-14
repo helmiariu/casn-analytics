@@ -21,16 +21,15 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Pandas
-        run: pip install pandas
+      - name: Install Dependencies
+        run: pip install pandas requests
 
-      - name: Install Playwright & Scrape SSCASN (Manual Trigger Only)
+      # Jalan HANYA saat Anda klik manual "Run workflow" untuk tarik formasi baru dari BKN
+      - name: Fetch Formasi SSCASN (Manual Trigger Only)
         if: github.event_name == 'workflow_dispatch'
-        run: |
-          pip install playwright
-          playwright install chromium --with-deps
-          python scripts/fetch_sscasn.py
+        run: python scripts/fetch_sscasn.py
 
+      # Selalu jalan baik saat edit CSV pelamar maupun saat tarik formasi baru
       - name: Build Dataset
         run: python scripts/build_dataset.py
 

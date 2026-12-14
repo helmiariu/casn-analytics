@@ -1,94 +1,95 @@
-import asyncio
+from datetime import datetime, timezone
 import json
 import os
-from playwright.async_api import async_playwright
+import requests
 
 OUTPUT_PATH = "raw-data/sscasn_portal-sscasn_kv.json"
-os.makedirs("raw-data", exist_ok=True)
+EVENT_URL = "https://api-rekrutmen.bkn.go.id/portal/api/event"
+SPF_BASE_URL = "https://api-rekrutmen.bkn.go.id/portal/api/spf"
+
+HEADERS = {
+    "Accept": "*/*",
+    "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Origin": "https://sscasn.bkn.go.id",
+    "Referer": "https://sscasn.bkn.go.id/",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+}
 
 
-async def scrape_sscasn_indexeddb():
-    print("[1/3] Membuka portal SSCASN dengan mode stealth...")
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(
-            headless=True,
-            args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
-        )
-        context = await browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            locale="id-ID",
-            timezone_id="Asia/Jakarta",
-        )
-        await context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
-        page = await context.new_page()
+def fetch_sscasn_api():
+    os.makedirs("raw-data", exist_ok=True)
+    session = requests.Session()
+    session.headers.update(HEADERS)
 
-        # Log jika ada request ke BKN yang diblokir (403/5xx)
-        page.on("response", lambda res: print(f"   [HTTP {res.status}] {res.url[:90]}") if res.status >= 400 else None)
+    print("[1/3] Mengambil daftar event dari API BKN...")
+    res_event = session.get(EVENT_URL, timeout=30)
+    res_event.raise_for_status()
+    event_payload = res_event.json()
 
-        res = await page.goto("https://sscasn.bkn.go.id/daftar-formasi/", wait_until="domcontentloaded", timeout=120000)
-        print(f"      Status halaman utama: {res.status if res else 'No response'}")
+    # Ekstrak daftar event dari berbagai kemungkinan struktur respons API
+    events = (
+        event_payload
+        if isinstance(event_payload, list)
+        else event_payload.get("data") or event_payload.get("result") or []
+    )
 
-        print("[2/3] Menunggu & mengambil data dari IndexedDB (maks 120 detik)...")
-        data = await page.evaluate("""async () => {
-            const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-            for (let attempt = 0; attempt < 60; attempt++) {
-                const dbs = await indexedDB.databases();
-                const target = dbs.find(d => d.name === 'sscasn_portal');
-                if (target) {
-                    const result = await new Promise((resolve) => {
-                        const req = indexedDB.open('sscasn_portal');
-                        req.onsuccess = () => {
-                            const db = req.result;
-                            if (!db.objectStoreNames.contains('sscasn_kv')) return resolve(null);
-                            const tx = db.transaction('sscasn_kv', 'readonly');
-                            const getAll = tx.objectStore('sscasn_kv').getAll();
-                            getAll.onsuccess = () => resolve(getAll.result);
-                            getAll.onerror = () => resolve(null);
-                        };
-                        req.onerror = () => resolve(null);
-                    });
-                    if (result && result.length > 0) return result;
-                }
-                await sleep(2000);
-            }
-            return null;
-        }""")
+    nasional_id = None
+    nasional_name = "Nasional"
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        nama = str(ev.get("nama_event") or ev.get("nama") or ev.get("name") or "")
+        if "nasional" in nama.lower():
+            nasional_id = ev.get("id") or ev.get("event_id") or ev.get("uuid")
+            nasional_name = nama
+            break
 
-        if not data:
-            title = await page.title()
-            await browser.close()
-            raise RuntimeError(f"IndexedDB kosong/timeout. Judul halaman yang dimuat: '{title}'")
+    # Fallback ke UUID Nasional yang terdeteksi jika struktur JSON event berubah
+    if not nasional_id:
+        nasional_id = "01a1f6d0-b9de-7098-8ffc-ea929f5ad285"
+        print(f"      Menggunakan fallback UUID Nasional: {nasional_id}")
+    else:
+        print(f"      Ditemukan event '{nasional_name}' -> ID: {nasional_id}")
 
-        await browser.close()
+    print("[2/3] Mengunduh data formasi Nasional (~5 MB)...")
+    res_spf = session.get(f"{SPF_BASE_URL}/{nasional_id}", timeout=120)
+    res_spf.raise_for_status()
+    spf_payload = res_spf.json()
 
-    print("[3/3] Menyaring event Nasional & membuang kolom tidak terpakai...")
+    daftar = (
+        spf_payload
+        if isinstance(spf_payload, list)
+        else spf_payload.get("data") or spf_payload.get("result") or []
+    )
+    if not daftar:
+        raise RuntimeError("Respons API formasi kosong atau struktur berubah.")
+
+    print(f"[3/3] Menyaring {len(daftar):,} formasi & membuang kolom berat...")
     kolom_dibuang = {"jobdesc", "persyaratan", "event_id", "rekrutmen_id", "nama_event", "periode"}
-    filtered_payload = []
+    bersih = []
+    for idx, row in enumerate(daftar):
+        row_clean = {k: v for k, v in row.items() if k not in kolom_dibuang}
+        if idx == 0:
+            row_clean["nama_event"] = row.get("nama_event", nasional_name)
+        bersih.append(row_clean)
 
-    for item in data:
-        parsed = json.loads(item) if isinstance(item, str) else item
-        if isinstance(parsed, dict) and "data" in parsed:
-            daftar = parsed["data"]
-            if daftar and "Nasional" in str(daftar[0].get("nama_event", "")):
-                bersih = []
-                for idx, row in enumerate(daftar):
-                    row_clean = {k: v for k, v in row.items() if k not in kolom_dibuang}
-                    if idx == 0:
-                        row_clean["nama_event"] = row.get("nama_event", "Nasional")
-                    bersih.append(row_clean)
-
-                parsed["data"] = bersih
-                filtered_payload.append(json.dumps(parsed, ensure_ascii=False))
-                break
-
-    if not filtered_payload:
-        raise RuntimeError("Data formasi Nasional tidak ditemukan di dalam IndexedDB.")
+    # Bungkus dalam format yang 100% kompatibel dengan build_dataset.py
+    wrapped = [
+        json.dumps(
+            {
+                "fetchedAt": datetime.now(timezone.utc).isoformat(),
+                "data": bersih,
+            },
+            ensure_ascii=False,
+        )
+    ]
 
     with open(OUTPUT_PATH, "w", encoding="utf-8") as f:
-        json.dump(filtered_payload, f, ensure_ascii=False)
+        json.dump(wrapped, f, ensure_ascii=False)
 
-    print(f"Selesai! Data bersih tersimpan di {OUTPUT_PATH}.")
+    size_mb = os.path.getsize(OUTPUT_PATH) / (1024 * 1024)
+    print(f"Selesai! Tersimpan di {OUTPUT_PATH} ({size_mb:.2f} MB).")
 
 
 if __name__ == "__main__":
-    asyncio.run(scrape_sscasn_indexeddb())
+    fetch_sscasn_api()
