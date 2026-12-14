@@ -8,19 +8,30 @@ os.makedirs("raw-data", exist_ok=True)
 
 
 async def scrape_sscasn_indexeddb():
-    print("[1/3] Membuka portal SSCASN...")
+    print("[1/3] Membuka portal SSCASN dengan mode stealth...")
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
-        context = await browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        browser = await p.chromium.launch(
+            headless=True,
+            args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
         )
+        context = await browser.new_context(
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            locale="id-ID",
+            timezone_id="Asia/Jakarta",
+        )
+        await context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
         page = await context.new_page()
-        await page.goto("https://sscasn.bkn.go.id/daftar-formasi/", wait_until="networkidle", timeout=120000)
 
-        print("[2/3] Mengambil data dari IndexedDB...")
+        # Log jika ada request ke BKN yang diblokir (403/5xx)
+        page.on("response", lambda res: print(f"   [HTTP {res.status}] {res.url[:90]}") if res.status >= 400 else None)
+
+        res = await page.goto("https://sscasn.bkn.go.id/daftar-formasi/", wait_until="domcontentloaded", timeout=120000)
+        print(f"      Status halaman utama: {res.status if res else 'No response'}")
+
+        print("[2/3] Menunggu & mengambil data dari IndexedDB (maks 120 detik)...")
         data = await page.evaluate("""async () => {
             const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-            for (let attempt = 0; attempt < 30; attempt++) {
+            for (let attempt = 0; attempt < 60; attempt++) {
                 const dbs = await indexedDB.databases();
                 const target = dbs.find(d => d.name === 'sscasn_portal');
                 if (target) {
@@ -42,10 +53,13 @@ async def scrape_sscasn_indexeddb():
             }
             return null;
         }""")
-        await browser.close()
 
-    if not data:
-        raise RuntimeError("Gagal mengambil data dari IndexedDB SSCASN.")
+        if not data:
+            title = await page.title()
+            await browser.close()
+            raise RuntimeError(f"IndexedDB kosong/timeout. Judul halaman yang dimuat: '{title}'")
+
+        await browser.close()
 
     print("[3/3] Menyaring event Nasional & membuang kolom tidak terpakai...")
     kolom_dibuang = {"jobdesc", "persyaratan", "event_id", "rekrutmen_id", "nama_event", "periode"}
