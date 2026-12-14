@@ -16,24 +16,38 @@ os.makedirs("raw-data/pelamar_snapshots", exist_ok=True)
 
 
 def load_formasi_nasional():
-    print("[1/4] Membaca dump mentah SSCASN...")
-    with open(RAW_SSCASN_PATH, "r", encoding="utf-8") as f:
-        raw_items = json.load(f)
+    if os.path.exists(RAW_SSCASN_PATH):
+        print("[1/4] Membaca dump mentah SSCASN...")
+        with open(RAW_SSCASN_PATH, "r", encoding="utf-8") as f:
+            raw_items = json.load(f)
 
-    target_data = []
-    fetched_at = None
-    for item_str in raw_items:
-        parsed = json.loads(item_str)
-        if isinstance(parsed, dict) and "data" in parsed:
-            daftar = parsed["data"]
-            if daftar and "Nasional" in str(daftar[0].get("nama_event", "")):
-                target_data = daftar
-                fetched_at = parsed.get("fetchedAt")
-                break
+        target_data = []
+        fetched_at = None
+        for item_str in raw_items:
+            parsed = json.loads(item_str)
+            if isinstance(parsed, dict) and "data" in parsed:
+                daftar = parsed["data"]
+                if daftar and "Nasional" in str(daftar[0].get("nama_event", "")):
+                    target_data = daftar
+                    fetched_at = parsed.get("fetchedAt")
+                    break
 
-    kolom_dibuang = {"jobdesc", "persyaratan", "event_id", "rekrutmen_id", "nama_event", "periode"}
-    bersih = [{k: v for k, v in row.items() if k not in kolom_dibuang} for row in target_data]
-    df = pd.DataFrame(bersih)
+        kolom_dibuang = {"jobdesc", "persyaratan", "event_id", "rekrutmen_id", "nama_event", "periode"}
+        bersih = [{k: v for k, v in row.items() if k not in kolom_dibuang} for row in target_data]
+        df = pd.DataFrame(bersih)
+    else:
+        print("[1/4] Dump mentah tidak ditemukan, menggunakan fallback public/data/casn_nasional_2026.json...")
+        fallback_formasi_path = os.path.join(OUTPUT_DIR, "casn_nasional_2026.json")
+        fallback_stats_path = os.path.join(OUTPUT_DIR, "stats_2026.json")
+
+        with open(fallback_formasi_path, "r", encoding="utf-8") as f:
+            df = pd.DataFrame(json.load(f))
+
+        fetched_at = None
+        if os.path.exists(fallback_stats_path):
+            with open(fallback_stats_path, "r", encoding="utf-8") as f:
+                stats_data = json.load(f)
+                fetched_at = stats_data.get("meta", {}).get("formasi_fetched_at")
 
     for col in ["penghasilan_min", "penghasilan_max", "jumlah", "usia_min", "usia_max"]:
         if col in df.columns:

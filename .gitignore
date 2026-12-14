@@ -32,4 +32,7 @@ worker-configuration.d.ts
 
 # Abaikan dump mentah ukuran besar (>100MB)
 raw-data/*.json
+raw-data/.has_update
 *.db
+
+flow.md
