@@ -1,0 +1,9 @@
+/data/periods.json
+  Cache-Control: public, max-age=300, must-revalidate
+
+/data/*2026.json
+  Cache-Control: public, max-age=300, must-revalidate
+
+# Template untuk file tahun arsip di masa mendatang (uncomment dan sesuaikan tahunnya):
+# /data/*2024.json
+#   Cache-Control: public, max-age=31536000, immutable

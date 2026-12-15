@@ -395,7 +395,45 @@ export default function FormasiExplorer({
                 const res = await fetch("/data/casn_nasional_2026.json");
                 if (!res.ok) throw new Error(`Gagal memuat dataset (${res.status})`);
 
-                const parsed: FormasiItem[] = await res.json();
+                const rawJson = await res.json();
+                let parsed: FormasiItem[];
+                if (
+                    rawJson &&
+                    !Array.isArray(rawJson) &&
+                    rawJson.lookup &&
+                    Array.isArray(rawJson.rows)
+                ) {
+                    const { lookup, rows } = rawJson as {
+                        lookup: {
+                            instansi?: string[];
+                            jenis_pengadaan?: string[];
+                            jenis_formasi?: string[];
+                            group_pendidikan?: string[];
+                        };
+                        rows: Array<Record<string, unknown>>;
+                    };
+                    parsed = rows.map((row) => ({
+                        ...(row as unknown as FormasiItem),
+                        instansi:
+                            typeof row.instansi === "number" && lookup.instansi
+                                ? (lookup.instansi[row.instansi] ?? "")
+                                : String(row.instansi ?? ""),
+                        jenis_pengadaan:
+                            typeof row.jenis_pengadaan === "number" && lookup.jenis_pengadaan
+                                ? lookup.jenis_pengadaan[row.jenis_pengadaan]
+                                : (row.jenis_pengadaan as string | undefined),
+                        jenis_formasi:
+                            typeof row.jenis_formasi === "number" && lookup.jenis_formasi
+                                ? lookup.jenis_formasi[row.jenis_formasi]
+                                : (row.jenis_formasi as string | undefined),
+                        group_pendidikan:
+                            typeof row.group_pendidikan === "number" && lookup.group_pendidikan
+                                ? lookup.group_pendidikan[row.group_pendidikan]
+                                : (row.group_pendidikan as string | undefined),
+                    }));
+                } else {
+                    parsed = rawJson as FormasiItem[];
+                }
                 if (!cancelled) {
                     setData(parsed);
                     setErrorMsg(null);

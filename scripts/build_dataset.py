@@ -49,7 +49,21 @@ def load_formasi_nasional(active_year, event_keyword, formasi_file, stats_file):
         print(f"[1/4] Dump mentah tidak ditemukan, menggunakan fallback {fallback_formasi_path}...")
 
         with open(fallback_formasi_path, "r", encoding="utf-8") as f:
-            df = pd.DataFrame(json.load(f))
+            raw_fallback = json.load(f)
+
+        if isinstance(raw_fallback, dict) and "lookup" in raw_fallback and "rows" in raw_fallback:
+            lookup = raw_fallback["lookup"]
+            hydrated_rows = []
+            for row in raw_fallback["rows"]:
+                new_row = dict(row)
+                for col, table in lookup.items():
+                    idx = new_row.get(col)
+                    if isinstance(idx, int) and 0 <= idx < len(table):
+                        new_row[col] = table[idx]
+                hydrated_rows.append(new_row)
+            df = pd.DataFrame(hydrated_rows)
+        else:
+            df = pd.DataFrame(raw_fallback)
 
         fetched_at = None
         if os.path.exists(fallback_stats_path):
@@ -244,11 +258,40 @@ def build_outputs(df_formasi, fetched_at, df_pelamar, active_year, stats_file, f
 
     stats_path = os.path.join(OUTPUT_DIR, stats_file)
     with open(stats_path, "w", encoding="utf-8") as f:
-        json.dump(stats_payload, f, ensure_ascii=False)
+        json.dump(stats_payload, f, ensure_ascii=False, separators=(",", ":"))
 
-    print(f"[4/4] Menyimpan dataset lengkap ({formasi_file})...")
+    print(f"[4/4] Menyimpan dataset lengkap terkompresi ({formasi_file})...")
+    lookup_cols = ["instansi", "jenis_pengadaan", "jenis_formasi", "group_pendidikan"]
+    lookup = {}
+    df_compressed = df_formasi.copy()
+    for col in lookup_cols:
+        if col in df_compressed.columns:
+            uniques = []
+            val_to_idx = {}
+            indices = []
+            for val in df_compressed[col]:
+                if pd.isna(val):
+                    indices.append(None)
+                else:
+                    s = str(val)
+                    if s not in val_to_idx:
+                        val_to_idx[s] = len(uniques)
+                        uniques.append(s)
+                    indices.append(val_to_idx[s])
+            lookup[col] = uniques
+            df_compressed[col] = indices
+        else:
+            lookup[col] = []
+
+    df_compressed = df_compressed.where(pd.notnull(df_compressed), None)
+    compressed_payload = {
+        "lookup": lookup,
+        "rows": df_compressed.to_dict(orient="records"),
+    }
+
     json_path = os.path.join(OUTPUT_DIR, formasi_file)
-    df_formasi.to_json(json_path, orient="records", force_ascii=False)
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(compressed_payload, f, ensure_ascii=False, separators=(",", ":"))
 
     print(f"\nSelesai! File siap di {OUTPUT_DIR}/")
 
@@ -260,7 +303,7 @@ if __name__ == "__main__":
 
     periods_path = os.path.join(OUTPUT_DIR, "periods.json")
     with open(periods_path, "w", encoding="utf-8") as f:
-        json.dump(periods, f, ensure_ascii=False, indent=2)
+        json.dump(periods, f, ensure_ascii=False, separators=(",", ":"))
 
     active_periods = [p for p in periods if p.get("status") == "active"]
     if not active_periods:
