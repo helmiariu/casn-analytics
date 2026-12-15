@@ -6,16 +6,24 @@ import difflib
 from datetime import datetime
 import pandas as pd
 
+CONFIG_PATH = "config/pipeline.json"
 RAW_SSCASN_PATH = "raw-data/sscasn_portal-sscasn_kv.json"
-SNAPSHOT_DIR = "raw-data/pelamar_snapshots/*.csv"
+SNAPSHOT_DIR = "raw-data/pelamar_snapshots"
 ALIAS_CSV_PATH = "raw-data/instansi_alias.csv"
 OUTPUT_DIR = "public/data"
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
-os.makedirs("raw-data/pelamar_snapshots", exist_ok=True)
+os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 
 
-def load_formasi_nasional():
+def load_config():
+    if not os.path.exists(CONFIG_PATH):
+        raise FileNotFoundError(f"Konfigurasi pipeline tidak ditemukan: {CONFIG_PATH}")
+    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def load_formasi_nasional(active_year, event_keyword, formasi_file, stats_file):
     if os.path.exists(RAW_SSCASN_PATH):
         print("[1/4] Membaca dump mentah SSCASN...")
         with open(RAW_SSCASN_PATH, "r", encoding="utf-8") as f:
@@ -27,7 +35,7 @@ def load_formasi_nasional():
             parsed = json.loads(item_str)
             if isinstance(parsed, dict) and "data" in parsed:
                 daftar = parsed["data"]
-                if daftar and "Nasional" in str(daftar[0].get("nama_event", "")):
+                if daftar and event_keyword.lower() in str(daftar[0].get("nama_event", "")).lower():
                     target_data = daftar
                     fetched_at = parsed.get("fetchedAt")
                     break
@@ -36,9 +44,9 @@ def load_formasi_nasional():
         bersih = [{k: v for k, v in row.items() if k not in kolom_dibuang} for row in target_data]
         df = pd.DataFrame(bersih)
     else:
-        print("[1/4] Dump mentah tidak ditemukan, menggunakan fallback public/data/casn_nasional_2026.json...")
-        fallback_formasi_path = os.path.join(OUTPUT_DIR, "casn_nasional_2026.json")
-        fallback_stats_path = os.path.join(OUTPUT_DIR, "stats_2026.json")
+        fallback_formasi_path = os.path.join(OUTPUT_DIR, formasi_file)
+        fallback_stats_path = os.path.join(OUTPUT_DIR, stats_file)
+        print(f"[1/4] Dump mentah tidak ditemukan, menggunakan fallback {fallback_formasi_path}...")
 
         with open(fallback_formasi_path, "r", encoding="utf-8") as f:
             df = pd.DataFrame(json.load(f))
@@ -57,11 +65,57 @@ def load_formasi_nasional():
     return df, fetched_at
 
 
-def load_and_match_pelamar(daftar_instansi_resmi):
+def validate_pelamar_df(df_pelamar, csv_path):
+    required_cols = {"tanggal", "instansi", "pelamar", "submit"}
+    missing_cols = sorted(required_cols - set(df_pelamar.columns))
+    if missing_cols:
+        raise ValueError(f"Kolom wajib tidak ditemukan di {csv_path}: {missing_cols}")
+
+    for idx, tgl in enumerate(df_pelamar["tanggal"]):
+        tgl_str = str(tgl).strip()
+        valid_date = False
+        for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S"):
+            try:
+                datetime.strptime(tgl_str, fmt)
+                valid_date = True
+                break
+            except ValueError:
+                continue
+        if not valid_date:
+            raise ValueError(
+                f"Format tanggal tidak valid pada baris {idx + 2} di {csv_path}: '{tgl_str}'."
+            )
+
+    df_pelamar["tanggal"] = df_pelamar["tanggal"].astype(str).str.strip()
+    df_pelamar["instansi_sosmed"] = df_pelamar["instansi"].astype(str).str.strip()
+
+    dups = df_pelamar[df_pelamar.duplicated(subset=["tanggal", "instansi_sosmed"], keep=False)]
+    if not dups.empty:
+        sample = dups[["tanggal", "instansi_sosmed"]].iloc[0].to_dict()
+        raise ValueError(f"Ditemukan duplikasi (tanggal, instansi) di {csv_path}: {sample}")
+
+    pelamar_num = pd.to_numeric(df_pelamar["pelamar"], errors="coerce")
+    submit_num = pd.to_numeric(df_pelamar["submit"], errors="coerce")
+    if pelamar_num.isna().any() or submit_num.isna().any():
+        raise ValueError(f"Nilai 'pelamar' atau 'submit' harus numerik di {csv_path}.")
+
+    if (pelamar_num < 0).any() or (submit_num < 0).any():
+        raise ValueError(f"Nilai 'pelamar' dan 'submit' tidak boleh negatif di {csv_path}.")
+
+    if (submit_num > pelamar_num).any():
+        invalid_row = df_pelamar[submit_num > pelamar_num].iloc[0][["tanggal", "instansi_sosmed", "pelamar", "submit"]].to_dict()
+        raise ValueError(f"Nilai 'submit' melebihi 'pelamar' di {csv_path}: {invalid_row}")
+
+    df_pelamar["pelamar"] = pelamar_num.astype(int)
+    df_pelamar["submit"] = submit_num.astype(int)
+    return df_pelamar
+
+
+def load_and_match_pelamar(daftar_instansi_resmi, active_year):
     print("[2/4] Memproses snapshot pelamar dari sosmed BKN...")
-    files = sorted(glob.glob(SNAPSHOT_DIR))
-    if not files:
-        print("      Belum ada file CSV di raw-data/pelamar_snapshots/.")
+    csv_path = os.path.join(SNAPSHOT_DIR, f"pelamar_{active_year}.csv")
+    if not os.path.exists(csv_path):
+        print(f"      Belum ada file CSV di {csv_path}.")
         return pd.DataFrame()
 
     alias_map = {}
@@ -73,11 +127,11 @@ def load_and_match_pelamar(daftar_instansi_resmi):
         except pd.errors.EmptyDataError:
             pass
 
-    all_snaps = [pd.read_csv(fpath) for fpath in files]
-    df_pelamar = pd.concat(all_snaps, ignore_index=True)
-    df_pelamar["instansi_sosmed"] = df_pelamar["instansi"].astype(str).str.strip()
-    df_pelamar["pelamar"] = pd.to_numeric(df_pelamar["pelamar"], errors="coerce").fillna(0).astype(int)
-    df_pelamar["submit"] = pd.to_numeric(df_pelamar["submit"], errors="coerce").fillna(0).astype(int)
+    df_pelamar = pd.read_csv(csv_path)
+    if df_pelamar.empty:
+        return pd.DataFrame()
+
+    df_pelamar = validate_pelamar_df(df_pelamar, csv_path)
 
     def resolve_instansi(nama_sosmed):
         if nama_sosmed in alias_map:
@@ -100,8 +154,8 @@ def load_and_match_pelamar(daftar_instansi_resmi):
     return df_pelamar
 
 
-def build_outputs(df_formasi, fetched_at, df_pelamar):
-    print("[3/4] Menghitung agregasi statistik (stats_2026.json)...")
+def build_outputs(df_formasi, fetched_at, df_pelamar, active_year, stats_file, formasi_file):
+    print(f"[3/4] Menghitung agregasi statistik ({stats_file})...")
 
     agg_instansi = (
         df_formasi.groupby("instansi", as_index=False)
@@ -165,7 +219,7 @@ def build_outputs(df_formasi, fetched_at, df_pelamar):
 
     stats_payload = {
         "meta": {
-            "tahun": 2026,
+            "tahun": active_year,
             "generated_at": datetime.now().isoformat(),
             "formasi_fetched_at": fetched_at,
             "pelamar_snapshot_at": latest_pelamar_date,
@@ -188,19 +242,35 @@ def build_outputs(df_formasi, fetched_at, df_pelamar):
         "pelamar_history": time_series_pelamar,
     }
 
-    stats_path = os.path.join(OUTPUT_DIR, "stats_2026.json")
+    stats_path = os.path.join(OUTPUT_DIR, stats_file)
     with open(stats_path, "w", encoding="utf-8") as f:
         json.dump(stats_payload, f, ensure_ascii=False)
 
-    print("[4/4] Menyimpan dataset lengkap (casn_nasional_2026.json)...")
-    json_path = os.path.join(OUTPUT_DIR, "casn_nasional_2026.json")
+    print(f"[4/4] Menyimpan dataset lengkap ({formasi_file})...")
+    json_path = os.path.join(OUTPUT_DIR, formasi_file)
     df_formasi.to_json(json_path, orient="records", force_ascii=False)
 
     print(f"\nSelesai! File siap di {OUTPUT_DIR}/")
 
 
 if __name__ == "__main__":
-    df_formasi, fetched_at = load_formasi_nasional()
-    daftar_instansi = df_formasi["instansi"].dropna().unique().tolist()
-    df_pelamar = load_and_match_pelamar(daftar_instansi)
-    build_outputs(df_formasi, fetched_at, df_pelamar)
+    config = load_config()
+    event_keyword = str(config.get("event_keyword", "Nasional"))
+    periods = config.get("periods", [])
+
+    periods_path = os.path.join(OUTPUT_DIR, "periods.json")
+    with open(periods_path, "w", encoding="utf-8") as f:
+        json.dump(periods, f, ensure_ascii=False, indent=2)
+
+    active_periods = [p for p in periods if p.get("status") == "active"]
+    if not active_periods:
+        raise RuntimeError("Tidak ada periode berstatus 'active' di config/pipeline.json.")
+
+    for period in active_periods:
+        year = period["year"]
+        stats_file = period["stats_file"]
+        formasi_file = period["formasi_file"]
+        df_formasi, fetched_at = load_formasi_nasional(year, event_keyword, formasi_file, stats_file)
+        daftar_instansi = df_formasi["instansi"].dropna().unique().tolist()
+        df_pelamar = load_and_match_pelamar(daftar_instansi, year)
+        build_outputs(df_formasi, fetched_at, df_pelamar, year, stats_file, formasi_file)

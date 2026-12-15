@@ -1,0 +1,22 @@
+{
+  "active_year": 2026,
+  "event_keyword": "Nasional",
+  "min_formasi_rows": 1000,
+  "required_raw_columns": [
+    "id",
+    "instansi",
+    "nama_jabatan",
+    "jumlah",
+    "penghasilan_min",
+    "penghasilan_max"
+  ],
+  "periods": [
+    {
+      "year": 2026,
+      "label": "CASN 2026 (Aktif)",
+      "status": "active",
+      "stats_file": "stats_2026.json",
+      "formasi_file": "casn_nasional_2026.json"
+    }
+  ]
+}

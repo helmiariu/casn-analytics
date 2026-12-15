@@ -1,0 +1,9 @@
+[
+  {
+    "year": 2026,
+    "label": "CASN 2026 (Aktif)",
+    "status": "active",
+    "stats_file": "stats_2026.json",
+    "formasi_file": "casn_nasional_2026.json"
+  }
+]

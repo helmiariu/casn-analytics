@@ -3,6 +3,7 @@ import json
 import os
 import requests
 
+CONFIG_PATH = "config/pipeline.json"
 OUTPUT_PATH = "raw-data/sscasn_portal-sscasn_kv.json"
 EVENT_URL = "https://api-rekrutmen.bkn.go.id/portal/api/event"
 SPF_BASE_URL = "https://api-rekrutmen.bkn.go.id/portal/api/spf"
@@ -16,7 +17,22 @@ HEADERS = {
 }
 
 
+def load_config():
+    if not os.path.exists(CONFIG_PATH):
+        raise FileNotFoundError(f"Konfigurasi pipeline tidak ditemukan: {CONFIG_PATH}")
+    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
 def fetch_sscasn_api():
+    config = load_config()
+    event_keyword = str(config.get("event_keyword", "")).strip()
+    min_formasi_rows = int(config.get("min_formasi_rows", 1000))
+    required_columns = set(config.get("required_raw_columns", []))
+
+    if not event_keyword:
+        raise RuntimeError("Konfigurasi 'event_keyword' kosong di config/pipeline.json.")
+
     os.makedirs("raw-data", exist_ok=True)
     session = requests.Session()
     session.headers.update(HEADERS)
@@ -34,22 +50,22 @@ def fetch_sscasn_api():
     )
 
     nasional_id = None
-    nasional_name = "Nasional"
+    nasional_name = event_keyword
     for ev in events:
         if not isinstance(ev, dict):
             continue
         nama = str(ev.get("nama_event") or ev.get("nama") or ev.get("name") or "")
-        if "nasional" in nama.lower():
+        if event_keyword.lower() in nama.lower():
             nasional_id = ev.get("id") or ev.get("event_id") or ev.get("uuid")
             nasional_name = nama
             break
 
-    # Fallback ke UUID Nasional yang terdeteksi jika struktur JSON event berubah
     if not nasional_id:
-        nasional_id = "01a1f6d0-b9de-7098-8ffc-ea929f5ad285"
-        print(f"      Menggunakan fallback UUID Nasional: {nasional_id}")
-    else:
-        print(f"      Ditemukan event '{nasional_name}' -> ID: {nasional_id}")
+        raise RuntimeError(
+            f"Event dengan kata kunci '{event_keyword}' tidak ditemukan di {EVENT_URL}."
+        )
+
+    print(f"      Ditemukan event '{nasional_name}' -> ID: {nasional_id}")
 
     print("[2/3] Mengunduh data formasi Nasional (~5 MB)...")
     res_spf = session.get(f"{SPF_BASE_URL}/{nasional_id}", timeout=120)
@@ -63,6 +79,18 @@ def fetch_sscasn_api():
     )
     if not daftar:
         raise RuntimeError("Respons API formasi kosong atau struktur berubah.")
+
+    if len(daftar) < min_formasi_rows:
+        raise RuntimeError(
+            f"Jumlah baris formasi ({len(daftar):,}) kurang dari batas minimum ({min_formasi_rows:,})."
+        )
+
+    sample_keys = set(daftar[0].keys()) if isinstance(daftar[0], dict) else set()
+    missing_cols = sorted(required_columns - sample_keys)
+    if missing_cols:
+        raise RuntimeError(
+            f"Kolom wajib tidak ditemukan pada respons API formasi: {missing_cols}"
+        )
 
     print(f"[3/3] Menyaring {len(daftar):,} formasi & membuang kolom berat...")
     kolom_dibuang = {"jobdesc", "persyaratan", "event_id", "rekrutmen_id", "nama_event", "periode"}
