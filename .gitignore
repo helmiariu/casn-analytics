@@ -35,4 +35,4 @@ raw-data/*.json
 raw-data/.has_update
 *.db
 
-flow.md
+zflow/
