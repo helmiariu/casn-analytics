@@ -1,14 +1,9 @@
 ---
 import MainLayout from "@/layouts/MainLayout.astro";
-import NasionalSummaryCard from "@/components/NasionalSummaryCard.tsx";
-import TopPeluangCard from "@/components/TopPeluangCard.tsx";
-import FormasiExplorer from "@/components/FormasiExplorer.tsx";
+import DashboardShell from "@/components/DashboardShell.tsx";
 import statsRaw from "../../public/data/stats_2026.json";
 
 const meta = statsRaw?.meta ?? {};
-const kpi = statsRaw?.kpi ?? {};
-const instansiSummary = statsRaw?.instansi_summary ?? [];
-const pelamarHistory = statsRaw?.pelamar_history ?? [];
 ---
 
 <MainLayout
@@ -21,35 +16,6 @@ const pelamarHistory = statsRaw?.pelamar_history ?? [];
       File <code>public/data/stats_2026.json</code> belum ditemukan.
     </div>
   ) : (
-    <div class="space-y-4">
-      <!-- BENTO GRID ATAS: 2 Kolom Sejajar -->
-      <section class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div class="lg:col-span-6">
-          <NasionalSummaryCard
-            client:load
-            tahun={meta.tahun ?? 2026}
-            kpi={kpi}
-            pelamarHistory={pelamarHistory}
-            snapshotDate={meta.pelamar_snapshot_at}
-          />
-        </div>
-
-        <div class="lg:col-span-6">
-          <TopPeluangCard
-            client:load
-            instansiSummary={instansiSummary}
-            snapshotDate={meta.pelamar_snapshot_at}
-          />
-        </div>
-      </section>
-
-      <!-- BENTO GRID BAWAH: Lebar Penuh -->
-      <section>
-        <FormasiExplorer
-          client:load
-          instansiSummary={instansiSummary}
-        />
-      </section>
-    </div>
+    <DashboardShell client:load initialStats={statsRaw} />
   )}
 </MainLayout>

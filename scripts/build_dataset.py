@@ -1,4 +1,5 @@
 import os
+import math
 import glob
 import json
 import gzip
@@ -14,6 +15,19 @@ OUTPUT_DIR = "public/data"
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
+
+
+def sanitize_for_json(obj):
+    """Konversi semua nilai NaN/Inf/pd.NA secara rekursif menjadi None untuk JSON valid."""
+    if isinstance(obj, dict):
+        return {k: sanitize_for_json(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [sanitize_for_json(v) for v in obj]
+    if isinstance(obj, float) and (math.isnan(obj) or math.isinf(obj)):
+        return None
+    if obj is pd.NA:
+        return None
+    return obj
 
 
 def load_config():
@@ -258,7 +272,7 @@ def build_outputs(df_formasi, fetched_at, df_pelamar, active_year, stats_file, f
 
     stats_path = os.path.join(OUTPUT_DIR, stats_file)
     with open(stats_path, "w", encoding="utf-8") as f:
-        json.dump(stats_payload, f, ensure_ascii=False, separators=(",", ":"))
+        json.dump(sanitize_for_json(stats_payload), f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
     print(f"[4/4] Menyimpan dataset lengkap terkompresi ({formasi_file})...")
     lookup_cols = ["instansi", "jenis_pengadaan", "jenis_formasi", "group_pendidikan"]
@@ -291,7 +305,7 @@ def build_outputs(df_formasi, fetched_at, df_pelamar, active_year, stats_file, f
 
     json_path = os.path.join(OUTPUT_DIR, formasi_file)
     with open(json_path, "w", encoding="utf-8") as f:
-        json.dump(compressed_payload, f, ensure_ascii=False, separators=(",", ":"))
+        json.dump(sanitize_for_json(compressed_payload), f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
     print(f"\nSelesai! File siap di {OUTPUT_DIR}/")
 
@@ -303,7 +317,7 @@ if __name__ == "__main__":
 
     periods_path = os.path.join(OUTPUT_DIR, "periods.json")
     with open(periods_path, "w", encoding="utf-8") as f:
-        json.dump(periods, f, ensure_ascii=False, separators=(",", ":"))
+        json.dump(sanitize_for_json(periods), f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
     active_periods = [p for p in periods if p.get("status") == "active"]
     if not active_periods:

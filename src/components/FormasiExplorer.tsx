@@ -52,6 +52,7 @@ export interface FormasiItem {
 }
 
 interface FormasiExplorerProps {
+    tahun?: number;
     instansiSummary?: InstansiStat[];
     selectedInstansi?: string | null;
     onClearInstansi?: () => void;
@@ -266,6 +267,7 @@ function MorphSearchSelect({
 }
 
 export default function FormasiExplorer({
+    tahun = 2026,
     instansiSummary = [],
     selectedInstansi: propInstansi = null,
     onClearInstansi,
@@ -392,7 +394,8 @@ export default function FormasiExplorer({
         async function loadDataset() {
             try {
                 setLoading(true);
-                const res = await fetch("/data/casn_nasional_2026.json");
+                setErrorMsg(null);
+                const res = await fetch(`/data/casn_nasional_${tahun}.json`);
                 if (!res.ok) throw new Error(`Gagal memuat dataset (${res.status})`);
 
                 const rawJson = await res.json();
@@ -451,7 +454,7 @@ export default function FormasiExplorer({
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [tahun]);
 
     const extractJurusanList = (raw?: string | null): string[] => {
         if (!raw) return [];
