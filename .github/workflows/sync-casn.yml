@@ -1,9 +1,14 @@
-name: Sync Dataset CASN 2026
+name: Sync & Deploy CASN Analytics
 
 on:
   push:
     paths:
       - "raw-data/pelamar_snapshots/*.csv"
+      - "config/pipeline.json"
+      - "src/**"
+      - "public/_headers"
+      - "package.json"
+      - "astro.config.mjs"
   workflow_dispatch:
 
 permissions:
@@ -11,6 +16,7 @@ permissions:
 
 jobs:
   build-and-sync:
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -21,7 +27,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Dependencies
+      - name: Install Python Dependencies
         run: pip install pandas requests
 
       # Jalan HANYA saat Anda klik manual "Run workflow" untuk tarik formasi baru dari BKN
@@ -33,9 +39,34 @@ jobs:
       - name: Build Dataset
         run: python scripts/build_dataset.py
 
+      - name: Write Execution Summary
+        run: |
+          python -c "import json, os; cfg=json.load(open('config/pipeline.json')); yr=cfg['active_year']; s=json.load(open(f'public/data/stats_{yr}.json')); m=s.get('meta',{}); k=s.get('kpi',{}); inst=s.get('instansi_summary',[]); pelamar_cnt=sum(1 for i in inst if (i.get('pelamar') or 0)>0); open(os.environ['GITHUB_STEP_SUMMARY'],'a').write(f'### Ringkasan Dataset CASN {yr}\n- **Tahun Aktif:** {yr}\n- **Update Terakhir:** {m.get(\"last_updated\",\"-\")}\n- **Total Formasi:** {k.get(\"total_formasi\",0):,}\n- **Total Kuota:** {k.get(\"total_kuota\",0):,}\n- **Instansi dengan Data Pelamar:** {pelamar_cnt:,}\n')"
+        env:
+          PYTHONPATH: .
+
       - name: Commit & Push perubahan ke GitHub
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add public/data/ raw-data/instansi_alias.csv
-          git diff --staged --quiet || (git commit -m "chore(data): update dataset CASN 2026" && git push)
+          git diff --staged --quiet || (git commit -m "chore(data): update dataset CASN" && git push)
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Node Dependencies
+        run: npm ci
+
+      - name: Build Astro
+        run: npm run build
+
+      - name: Deploy to Cloudflare Workers
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
